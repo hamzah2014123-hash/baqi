@@ -82,6 +82,8 @@ dialog::backdrop{background:#2b2b2bcc}
 #close{position:absolute;top:10px;inset-inline-end:24px}
 .card{background:#fff;color:var(--ink);border-radius:16px;padding:28px}.card h2{font-size:26px;font-weight:800;line-height:1.4}.card label.f{margin-top:12px}.card .btn{width:100%}
 .hint{color:var(--s);font-size:15px}
+.gbox{margin-top:14px;min-height:44px;display:grid;justify-content:center}.or{display:flex;align-items:center;gap:12px;color:var(--s);font-size:15px;margin-top:10px}.or::before,.or::after{content:"";flex:1;border-top:1px solid var(--l)}
+.code{font-size:26px!important;font-weight:700;letter-spacing:.3em;text-align:center!important}
 .dlinks{display:flex;justify-content:space-between;flex-wrap:wrap;gap:0 16px;margin-top:8px}
 .show{display:flex;align-items:center;gap:9px;min-height:44px;font-size:15px}.show input{width:20px;min-height:20px;height:20px;accent-color:var(--gd)}
 .rec{direction:ltr;text-align:center;font-size:24px;font-weight:800;letter-spacing:.04em;background:#f4faea;border:2px dashed var(--g);border-radius:10px;padding:14px 6px;margin:14px 0;user-select:all}
@@ -110,6 +112,7 @@ main{padding:12px;gap:12px}.ban{padding:10px 16px}.ban h1{font-size:23px}.ban h1
   </aside>
   <main>
     <p class="keep" id="keep" hidden>أكوادك محفوظة على هالمتصفح بس. <button class="link" id="keepbtn">اعمل حساب</button> حتى تلاقيها من أي جهاز.</p>
+    <p class="keep" id="note" role="status" hidden></p>
     <div class="ban"><div><h1 id="lname">باقي</h1><span class="ltr" id="lurl"></span></div><dl id="stats"><div><dt>مسحة</dt><dd id="nscan"></dd></div><div><dt>تغييرات للوجهة</dt><dd id="nedit"></dd></div></dl></div>
     <div class="two">
       <section class="c qc" aria-label="الكود"><canvas id="qr" width="600" height="600" role="img" aria-label="كود QR"></canvas><div><button class="btn" id="dl2">نزّل الصورة</button><button class="btn" id="scan">شوف وين بيوصّل</button></div></section>
@@ -142,10 +145,12 @@ main{padding:12px;gap:12px}.ban{padding:10px 16px}.ban h1{font-size:23px}.ban h1
   <div class="tg"><span class="lg"><svg aria-hidden="true"><use href="#mk"/></svg>باقي</span><p class="big">اطبع الكود <em>مرة وحدة</em><br>وغيّره متى ما بدك</p><p>الكود المطبوع بيضل نفسه، والوجهة بتتغيّر.</p></div>
   <div class="card" id="fbox">
     <h2 id="dt"></h2><p class="hint" id="dh"></p>
-    <label class="f" for="em">الإيميل</label><input id="em" type="email" class="ltr" autocomplete="username" autocapitalize="off" spellcheck="false">
+    <div id="gwrap" hidden><div class="gbox" id="gbox"></div><div class="or">أو</div></div>
+    <div id="emf"><label class="f" for="em">الإيميل</label><input id="em" type="email" class="ltr" autocomplete="username" autocapitalize="off" spellcheck="false">
+    </div><div id="codef"><label class="f" for="cd">الرمز من 6 أرقام</label><input id="cd" class="ltr code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div>
     <div id="recf"><label class="f" for="rc">رمز الاسترداد</label><input id="rc" class="ltr" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX"></div>
-    <label class="f" for="pw" id="pl"></label><input id="pw" type="password" class="ltr">
-    <label class="show"><input type="checkbox" id="sp">بيّن كلمة السر</label>
+    <div id="pwf"><label class="f" for="pw" id="pl"></label><input id="pw" type="password" class="ltr">
+    <label class="show"><input type="checkbox" id="sp">بيّن كلمة السر</label></div>
     <p class="err" id="derr" role="alert"></p>
     <button class="btn p" id="go"></button>
     <div class="dlinks" id="dlinks"></div>
@@ -217,7 +222,7 @@ const parse=(type,v)=>{
   if(type==='ig'){const h=v.replace(/^@/,'').replace(/^.*instagram\.com\//i,'').replace(/[/?].*$/,'');return/^[A-Za-z0-9._]{1,30}$/.test(h)?{u:'https://instagram.com/'+h,s:'@'+h}:{e:'اسم الحساب بيكون حروف إنكليزية وأرقام ونقط بس.'}}
   return{u:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(v),s:v};
 };
-const MSG={limit:'الباقة المجانية فيها كودين بيتعدّلوا. احذف واحد، أو خلّيه ثابت.',many:'عملت أكواد كتير بوقت قصير. جرّب بعد ساعة.',dest:'الوجهة مش مزبوطة. راجعها وجرّب مرة تانية.',missing:'هالكود ما عاد موجود. حدّث الصفحة.',save:'ما انحفظ التغيير. جرّب مرة تانية بعد شوي.',email:'الإيميل مش مزبوط. لازم يكون متل name@example.com.',pass:'كلمة السر لازم تكون 8 أحرف أو أكتر.',taken:'هالإيميل إله حساب. اكبس "عندي حساب" وادخل.',login:'الإيميل أو كلمة السر غلط.',recovery:'الإيميل أو رمز الاسترداد غلط.',slow:'حاولت كتير. استنى ربع ساعة وجرّب.',net:'ما قدرنا نوصل للموقع. تأكد من الإنترنت وجرّب مرة تانية.'};
+const MSG={limit:'الباقة المجانية فيها كودين بيتعدّلوا. احذف واحد، أو خلّيه ثابت.',many:'عملت أكواد كتير بوقت قصير. جرّب بعد ساعة.',dest:'الوجهة مش مزبوطة. راجعها وجرّب مرة تانية.',missing:'هالكود ما عاد موجود. حدّث الصفحة.',save:'ما انحفظ التغيير. جرّب مرة تانية بعد شوي.',email:'الإيميل مش مزبوط. لازم يكون متل name@example.com.',pass:'كلمة السر لازم تكون 8 أحرف أو أكتر.',taken:'هالإيميل إله حساب. اكبس "عندي حساب" وادخل.',login:'الإيميل أو كلمة السر غلط.',recovery:'الإيميل أو رمز الاسترداد غلط.',code:'الرمز غلط أو خلص وقته. تأكد منه، أو اطلب رمز جديد.',sends:'طلبت رموز كتير. استنى ساعة وجرّب.',mail:'ما قدرنا نبعت الإيميل هلأ. جرّب بعد شوي.',google:'ما زبط الدخول مع Google. جرّب مرة تانية.',glink:'هالإيميل إله حساب من قبل. ادخل بكلمة السر، أو اكبس "نسيت كلمة السر".',slow:'حاولت كتير. استنى ربع ساعة وجرّب.',net:'ما قدرنا نوصل للموقع. تأكد من الإنترنت وجرّب مرة تانية.'};
 async function api(method,id,data){
   return call('/api/codes'+(id?'/'+id:''),method,data)}
 async function call(url,method,data){
@@ -296,19 +301,37 @@ const MODES={
   signup:{t:'حساب جديد',h:'الأكواد اللي عملتها هلأ بتنتقل على حسابك.',p:'كلمة سر من 8 أحرف أو أكتر',b:'اعمل حساب',u:'/api/signup',l:[['login','عندي حساب']]},
   reset:{t:'كلمة سر جديدة',h:'اكتب رمز الاسترداد اللي حفظته لما عملت الحساب.',p:'كلمة السر الجديدة',b:'غيّر كلمة السر',u:'/api/reset',l:[['login','رجوع للدخول']]}
 };
-function form(m){mode=m;const M=MODES[m];$('fbox').hidden=false;$('rbox').hidden=true;$('close').hidden=false;$('dt').textContent=M.t;
-  $('dh').textContent=M.h+(m==='signup'&&!me.permanent?' هاي نسخة تجربة، والحساب ممكن ينمسح إذا الموقع عاد التشغيل.':'');
-  $('pl').textContent=M.p;$('go').textContent=M.b;$('recf').hidden=m!=='reset';$('derr').textContent='';$('pw').value='';$('pw').autocomplete=m==='login'?'current-password':'new-password';
+let ticket='',again=null,wait=0,tick=null;
+// With email set up, codes sent by email replace the recovery code.
+const mails={
+  reset:{t:'نسيت كلمة السر',h:'اكتب إيميلك، ومنبعتلك رمز تغيّر فيه كلمة السر.',b:'ابعتلي الرمز',u:'/api/forgot',l:[['login','رجوع للدخول']]},
+  verify:{t:'أكّد إيميلك',b:'أكّد',u:'/api/verify',l:[['signup','غيّر الإيميل']]},
+  newpass:{t:'كلمة سر جديدة',p:'كلمة السر الجديدة، 8 أحرف أو أكتر',b:'غيّر كلمة السر',u:'/api/reset',l:[['reset','غيّر الإيميل']]}
+};
+const conf=m=>me.mail&&mails[m]||MODES[m];
+function form(m){mode=m;const M=conf(m),step=m==='verify'||m==='newpass';$('fbox').hidden=false;$('rbox').hidden=true;$('close').hidden=false;$('dt').textContent=M.t;
+  $('dh').textContent=m==='verify'?'بعتنا رمز على '+$('em').value.trim()+'. إذا ما لقيته، شوف الـSpam.':m==='newpass'?'إذا '+$('em').value.trim()+' إله حساب عنا، رح يوصله رمز. إذا ما لقيته، شوف الـSpam.':M.h+(m==='signup'&&!me.permanent?' هاي نسخة تجربة، والحساب ممكن ينمسح إذا الموقع عاد التشغيل.':'');
+  $('emf').hidden=step;$('codef').hidden=!step;$('pwf').hidden=!M.p;$('pl').textContent=M.p||'';$('go').textContent=M.b;$('recf').hidden=m!=='reset'||me.mail;
+  $('derr').textContent='';$('pw').value='';$('cd').value='';$('pw').autocomplete=m==='login'?'current-password':'new-password';
   $('dlinks').replaceChildren(...M.l.map(([k,t])=>{const b=el('button','link',t);b.type='button';b.onclick=()=>form(k);return b}));
-  if(!$('dlg').open)$('dlg').showModal();$('em').focus()}
+  clearInterval(tick);if(step){const b=el('button','link');b.type='button';const show=()=>{const n=Math.ceil((wait-Date.now())/1000);b.disabled=n>0;b.textContent=n>0?'رمز جديد بعد '+n+' ثانية':'ابعت رمز جديد';if(n<=0)clearInterval(tick)};b.onclick=resend;$('dlinks').append(b);show();tick=setInterval(show,500)}
+  if(!$('dlg').open)$('dlg').showModal();googleBtn(m==='login'||m==='signup');(step?$('cd'):$('em')).focus()}
+async function resend(){$('derr').textContent='';try{ticket=(await call(again.u,'POST',again.d)).ticket;wait=Date.now()+6e4;form(mode)}catch(e){$('derr').textContent=e.message}}
+let gready=null;
+function googleBtn(on){$('gwrap').hidden=!(on&&me.google);if($('gwrap').hidden)return;
+  gready=gready||new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.onload=()=>{window.google.accounts.id.initialize({client_id:me.google,callback:gdone});ok()};s.onerror=no;document.head.append(s)});
+  gready.then(()=>{$('gbox').replaceChildren();window.google.accounts.id.renderButton($('gbox'),{theme:'outline',size:'large',text:'continue_with',locale:'ar',width:Math.max(200,Math.min(400,$('gwrap').clientWidth))})}).catch(()=>{gready=null;$('gwrap').hidden=true})}
+async function gdone(r){$('derr').textContent='';try{const x=await call('/api/google','POST',{credential:r.credential});await entered(x);if(x.dropped){$('note').textContent='ربطنا حسابك مع Google، وأكوادك موجودة. كلمة السر القديمة ما عادت تشتغل.';$('note').hidden=false}}catch(e){$('derr').textContent=e.message}}
+async function entered(r){me.email=r.email;again=null;ticket='';clearInterval(tick);who();for(const i of ['pw','rc','cd'])$(i).value='';
+  if(r.recovery){$('rec').textContent=r.recovery;$('fbox').hidden=true;$('rbox').hidden=false;$('close').hidden=true;$('saved').focus()}else $('dlg').close();await open()}
 function who(){$('whoami').textContent=me.email||'';$('auth').textContent=me.email?'خروج':'دخول';$('auth').hidden=false;$('keep').hidden=!!me.email}
-$('auth').onclick=async()=>{if(!me.email)return form('login');try{await call('/api/logout','POST',{});me.email=null;cur=0;who();await open()}catch(e){$('limit').textContent=e.message}};
+$('auth').onclick=async()=>{if(!me.email)return form('login');try{await call('/api/logout','POST',{});me.email=null;cur=0;$('note').hidden=true;who();await open()}catch(e){$('limit').textContent=e.message}};
 $('keepbtn').onclick=()=>form('signup');
 $('sp').onchange=e=>$('pw').type=e.target.checked?'text':'password';
 async function submit(){if($('go').disabled)return;$('go').disabled=true;$('derr').textContent='';
-  try{const r=await call(MODES[mode].u,'POST',{email:$('em').value,password:$('pw').value,recovery:$('rc').value});me.email=r.email;who();$('pw').value='';$('rc').value='';
-    if(r.recovery){$('rec').textContent=r.recovery;$('fbox').hidden=true;$('rbox').hidden=false;$('close').hidden=true;$('saved').focus()}else $('dlg').close();await open()}
-  catch(e){$('derr').textContent=e.message}finally{$('go').disabled=false}}
+  try{const d={email:$('em').value,password:$('pw').value,recovery:$('rc').value,code:$('cd').value,ticket},u=conf(mode).u,r=await call(u,'POST',d);
+    if(r.ticket){ticket=r.ticket;again={u,d};wait=Date.now()+6e4;form(mode==='signup'?'verify':'newpass')}else await entered(r)}
+  catch(e){$('derr').textContent=e.message+(e.message===MSG.login&&me.google?' وإذا عملت حسابك مع Google، ادخل من زر Google.':'')}finally{$('go').disabled=false}}
 $('go').onclick=submit;$('fbox').onkeydown=e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'&&e.target.type!=='checkbox'){e.preventDefault();submit()}};
 $('dlg').addEventListener('cancel',e=>{if(!$('rbox').hidden)e.preventDefault()});
 $('close').onclick=()=>$('dlg').close();

@@ -10,8 +10,11 @@ const FREE_DYNAMIC = 2, MAX_CODES = 30, SESSION_MS = 30 * 864e5;
 const PAGE = fs.readFileSync(path.join(__dirname, 'index.html'));
 const FONTS = Object.fromEntries(['cairo-arabic', 'cairo-latin'].map(n => ['/fonts/' + n + '.woff2', fs.readFileSync(path.join(__dirname, 'fonts', n + '.woff2'))]));
 
+const env = n => (process.env[n] || '').trim().replace(/^["']|["']$/g, '');
+const GOOGLE = env('GOOGLE_CLIENT_ID'), MAIL_KEY = env('BREVO_API_KEY'), MAIL_FROM = env('MAIL_FROM'), MAIL = !!(MAIL_KEY && MAIL_FROM);
+
 /* ---------- storage: Upstash when its two settings exist, otherwise a local file ---------- */
-let db = { codes: {}, users: {}, sessions: {} }, dirty = false, timer = null, writing = Promise.resolve();
+let db = { codes: {}, users: {}, sessions: {}, otps: {} }, dirty = false, timer = null, writing = Promise.resolve();
 async function redis(cmd) {
   const r = await fetch(R_URL, { method: 'POST', headers: { Authorization: 'Bearer ' + R_TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(cmd), signal: AbortSignal.timeout(10000) });
   const j = await r.json(); if (!r.ok || j.error) throw new Error('Storage: ' + (j.error || r.status)); return j.result;
@@ -22,7 +25,7 @@ async function load() {
   else { fs.mkdirSync(DIR, { recursive: true }); try { raw = fs.readFileSync(FILE, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
   if (!raw) return;
   const d = JSON.parse(raw);
-  if (d.codes) db = { codes: d.codes, users: d.users || {}, sessions: d.sessions || {} };
+  if (d.codes) db = { codes: d.codes, users: d.users || {}, sessions: d.sessions || {}, otps: d.otps || {} };
   else { for (const k of Object.values(d)) k.owner = 'a:' + k.owner; db.codes = d; }
 }
 function flush() {
@@ -59,7 +62,7 @@ const mail = e => { const v = String(e || '').trim().toLowerCase(); return v.len
 const goodPass = p => typeof p === 'string' && p.length >= 8 && p.length <= 200;
 const hash = async (p, salt) => (await scrypt(p, salt, 32)).toString('hex');
 async function setPass(u, p) { u.salt = crypto.randomBytes(16).toString('hex'); u.hash = await hash(p, u.salt); }
-async function checkPass(u, p) { const h = await hash(String(p || '').slice(0, 200), u ? u.salt : 'no-user'); return !!u && crypto.timingSafeEqual(Buffer.from(h), Buffer.from(u.hash)); }
+async function checkPass(u, p) { const has = !!(u && u.hash), h = await hash(String(p || '').slice(0, 200), has ? u.salt : 'no-user'); return has && crypto.timingSafeEqual(Buffer.from(h), Buffer.from(u.hash)); }
 const AB = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const pick = (n, a) => Array.from({ length: n }, () => a[crypto.randomInt(a.length)]).join('');
 const newRecovery = u => { const c = pick(12, AB); u.rec = sha(c); return c.match(/.{4}/g).join('-'); };
@@ -68,6 +71,51 @@ function startSession(uid) {
   const mine = Object.entries(db.sessions).filter(([, s]) => s.u === uid).sort((a, b) => a[1].exp - b[1].exp); while (mine.length >= 10) delete db.sessions[mine.shift()[0]];
   const t = crypto.randomBytes(32).toString('hex'); db.sessions[sha(t)] = { u: uid, exp: now + SESSION_MS }; return t;
 }
+const endSessions = uid => { for (const [k, s] of Object.entries(db.sessions)) if (s.u === uid) delete db.sessions[k]; };
+const findUser = email => Object.keys(db.users).find(i => db.users[i].email === email);
+const addUser = u => { const id = crypto.randomBytes(8).toString('hex'); db.users[id] = { at: Date.now(), ...u }; return id; };
+
+/* ---------- email codes: 6 digits, 10 minutes, one use, 5 tries. Only a keyed hash is stored, and the code leaves the server by email only ---------- */
+const OTP_MS = 6e5, OTP_TRIES = 5;
+const codeHash = (ticket, code) => crypto.createHmac('sha256', MAIL_KEY).update(ticket + ':' + code).digest('hex');
+// Each request gets its own ticket, so nobody else's request can change what this code confirms.
+function newOtp(kind, email, data) {
+  const now = Date.now(); for (const [k, o] of Object.entries(db.otps)) if (o.exp < now) delete db.otps[k];
+  const ticket = crypto.randomBytes(16).toString('hex'), code = pick(6, '0123456789');
+  db.otps[ticket] = { kind, email, ...data, h: codeHash(ticket, code), exp: now + OTP_MS, tries: 0 }; return { ticket, code };
+}
+function useOtp(kind, ticket, code) {
+  const t = String(ticket || ''), o = Object.hasOwn(db.otps, t) ? db.otps[t] : null; if (!o || o.kind !== kind) return null;
+  if (o.exp < Date.now()) { delete db.otps[t]; return null; }
+  const c = String(code || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g, '');
+  const good = crypto.timingSafeEqual(Buffer.from(codeHash(t, c)), Buffer.from(o.h));
+  if (good || ++o.tries >= OTP_TRIES) delete db.otps[t]; later(); return good ? o : null;
+}
+async function sendCode(email, code, why) {
+  const html = `<!doctype html><html lang="ar" dir="rtl"><body style="margin:0;background:#f6f6f6;padding:24px 12px;font-family:Tahoma,Arial,sans-serif;color:#3a3a3a"><div style="max-width:420px;margin:0 auto;background:#fff;border-radius:14px;overflow:hidden"><div style="background:#4d4d4d;color:#8dc53c;font-size:24px;font-weight:bold;padding:16px 24px">باقي</div><div style="padding:22px 24px;font-size:16px;line-height:1.8"><p style="margin:0">${why}</p><p dir="ltr" style="text-align:center;font-size:34px;font-weight:bold;letter-spacing:8px;margin:18px 0;color:#222">${code}</p><p style="margin:0">الرمز بيشتغل 10 دقايق ومرة وحدة. لا تعطيه لحدا.</p><p style="margin:12px 0 0;color:#666;font-size:14px">إذا مش إنت اللي طلبته، تجاهل هالرسالة.</p></div></div></body></html>`;
+  const r = await fetch('https://api.brevo.com/v3/smtp/email', { method: 'POST', headers: { 'api-key': MAIL_KEY, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000),
+    body: JSON.stringify({ sender: { name: 'باقي', email: MAIL_FROM }, to: [{ email }], subject: 'رمز التأكيد من باقي', htmlContent: html, textContent: `${why}\n${code}\nالرمز بيشتغل 10 دقايق ومرة وحدة. لا تعطيه لحدا.` }) });
+  if (!r.ok) throw new Error('Mail: ' + r.status + ' ' + (await r.text()).slice(0, 300));
+}
+
+/* ---------- Google: the signed token is checked here against Google's public keys ---------- */
+let gKeys = {}, gAt = 0;
+async function googleUser(token) {
+  const parts = String(token || '').split('.'); if (parts.length !== 3) return null;
+  const read = x => JSON.parse(Buffer.from(x, 'base64url').toString('utf8')); let head, c;
+  try { head = read(parts[0]); c = read(parts[1]); } catch { return null; }
+  if (!head || !c || head.alg !== 'RS256' || typeof head.kid !== 'string') return null;
+  const age = Date.now() - gAt;
+  if (age > 36e5 || (!Object.hasOwn(gKeys, head.kid) && age > 6e4)) {
+    const r = await fetch('https://www.googleapis.com/oauth2/v3/certs', { signal: AbortSignal.timeout(10000) }); if (!r.ok) throw new Error('Google keys: ' + r.status);
+    gKeys = Object.fromEntries((await r.json()).keys.map(k => [k.kid, crypto.createPublicKey({ key: k, format: 'jwk' })])); gAt = Date.now();
+  }
+  if (!Object.hasOwn(gKeys, head.kid) || !crypto.verify('RSA-SHA256', Buffer.from(parts[0] + '.' + parts[1]), gKeys[head.kid], Buffer.from(parts[2], 'base64url'))) return null;
+  const now = Date.now() / 1000, email = mail(c.email);
+  if (!['https://accounts.google.com', 'accounts.google.com'].includes(c.iss) || c.aud !== GOOGLE || !(c.exp > now - 30) || !(c.iat < now + 300) || !c.sub || !email || c.email_verified !== true) return null;
+  return { sub: String(c.sub), email, owns: email.endsWith('@gmail.com') || !!c.hd };
+}
+
 // Codes made before signing in move into the account; the untouched sample code does not.
 function adopt(anon, uid) { if (anon) for (const [id, k] of Object.entries(db.codes)) if (k.owner === 'a:' + anon) { if (!k.edits && !k.scans && k.val === 'www.example.com') delete db.codes[id]; else k.owner = 'u:' + uid; } }
 
@@ -89,7 +137,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const p = new URL(req.url, 'http://x').pathname, host = req.headers.host;
     if (p === '/health') return send(200, { ok: true, permanent: REMOTE });
-    if (p === '/' && req.method === 'GET') { res.writeHead(200, { ...HEAD, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }); return res.end(PAGE); }
+    if (p === '/' && req.method === 'GET') { res.writeHead(200, { ...HEAD, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'Referrer-Policy': 'strict-origin-when-cross-origin' }); return res.end(PAGE); }
     if (Object.hasOwn(FONTS, p) && req.method === 'GET') { res.writeHead(200, { ...HEAD, 'Content-Type': 'font/woff2', 'Cache-Control': 'public, max-age=2592000' }); return res.end(FONTS[p]); }
 
     if (p.startsWith('/api/')) {
@@ -98,8 +146,60 @@ const server = http.createServer(async (req, res) => {
       const sid = ck('sid'), ses = sid && db.sessions[sha(sid)], uid = ses && ses.exp > Date.now() && db.users[ses.u] ? ses.u : null, anon = ck('owner');
       if (req.method !== 'GET' && !/^application\/json/.test(req.headers['content-type'] || '')) return send(415, { error: 'type' });
 
-      if (p === '/api/me' && req.method === 'GET') return send(200, { email: uid ? db.users[uid].email : null, permanent: REMOTE });
+      if (p === '/api/me' && req.method === 'GET') return send(200, { email: uid ? db.users[uid].email : null, permanent: REMOTE, google: GOOGLE || null, mail: MAIL });
       if (p === '/api/logout' && req.method === 'POST') { if (sid) delete db.sessions[sha(sid)]; setCookie('sid', '0', 0); return await save() && send(200, { ok: true }); }
+      const enter = async (id, extra) => { adopt(anon, id); const t = startSession(id); if (!await save()) return; setCookie('sid', t, SESSION_MS / 1000); return send(200, { email: db.users[id].email, ...extra }); };
+
+      if (p === '/api/google' && req.method === 'POST') {
+        if (!GOOGLE) return send(404, { error: 'method' });
+        if (over('auth:' + ip, 30, 9e5)) return send(429, { error: 'slow' });
+        const b = await body(req); let g; try { g = await googleUser(b.credential); } catch (e) { console.error(e.message); }
+        if (!g) return send(401, { error: 'google' });
+        let id = Object.keys(db.users).find(i => db.users[i].g === g.sub), dropped = false;
+        if (!id) {
+          id = findUser(g.email); const u = db.users[id];
+          if (!u) id = addUser({ email: g.email, g: g.sub, ver: true });
+          else {
+            if (u.g || !g.owns) return send(409, { error: 'glink' });
+            // Nobody proved they own this email before, so whoever set the old password is shut out.
+            if (!u.ver) { dropped = !!u.hash; delete u.salt; delete u.hash; delete u.rec; endSessions(id); }
+            u.g = g.sub; u.ver = true;
+          }
+        }
+        return await enter(id, { dropped });
+      }
+
+      if (MAIL && ['/api/signup', '/api/forgot'].includes(p) && req.method === 'POST') {
+        const b = await body(req), email = mail(b.email), signup = p === '/api/signup'; if (!email) return send(400, { error: 'email' });
+        if (signup && !goodPass(b.password)) return send(400, { error: 'pass' });
+        if (over('auth:' + ip, 30, 9e5)) return send(429, { error: 'slow' });
+        if (signup && findUser(email)) return send(409, { error: 'taken' });
+        if (over('send:' + ip, 20, 36e5) || over('send:' + email, 5, 36e5)) return send(429, { error: 'sends' });
+        if (signup) {
+          const k = {}; await setPass(k, b.password); const o = newOtp('signup', email, k); if (!await save()) return;
+          try { await sendCode(email, o.code, 'هاد رمز تأكيد إيميلك لتكمّل حسابك بموقع باقي:'); } catch (e) { console.error(e.message); delete db.otps[o.ticket]; later(); return send(502, { error: 'mail' }); }
+          return send(200, { ticket: o.ticket });
+        }
+        // Same answer and same work whether or not the account exists.
+        const id = findUser(email) || null, o = newOtp('reset', email, { uid: id }); if (!await save()) return;
+        if (id) sendCode(email, o.code, 'هاد رمز تغيير كلمة السر لحسابك بموقع باقي:').catch(e => console.error(e.message));
+        return send(200, { ticket: o.ticket });
+      }
+      if (MAIL && p === '/api/verify' && req.method === 'POST') {
+        const b = await body(req); if (over('auth:' + ip, 30, 9e5)) return send(429, { error: 'slow' });
+        const o = useOtp('signup', b.ticket, b.code); if (!o) return send(401, { error: 'code' });
+        if (findUser(o.email)) return send(409, { error: 'taken' });
+        return await enter(addUser({ email: o.email, salt: o.salt, hash: o.hash, ver: true }));
+      }
+      if (MAIL && p === '/api/reset' && req.method === 'POST') {
+        const b = await body(req); if (!goodPass(b.password)) return send(400, { error: 'pass' });
+        if (over('auth:' + ip, 30, 9e5)) return send(429, { error: 'slow' });
+        const o = useOtp('reset', b.ticket, b.code), u = o && o.uid && db.users[o.uid]; if (!u) return send(401, { error: 'code' });
+        await setPass(u, b.password); u.ver = true; delete u.rec; endSessions(o.uid);
+        return await enter(o.uid);
+      }
+
+      // Recovery codes stay only while email is not set up.
       if (['/api/signup', '/api/login', '/api/reset'].includes(p) && req.method === 'POST') {
         const b = await body(req), email = mail(b.email); if (!email) return send(400, { error: 'email' });
         if (over('auth:' + ip, 30, 9e5) || over('mail:' + email + ip, 8, 9e5) || over('mail:' + email, 40, 9e5)) return send(429, { error: 'slow' });
@@ -115,7 +215,7 @@ const server = http.createServer(async (req, res) => {
         } else {
           if (!goodPass(b.password)) return send(400, { error: 'pass' });
           const u = db.users[id], c = sha(String(b.recovery || '').toUpperCase().replace(/[^A-Z0-9]/g, ''));
-          if (!u || !crypto.timingSafeEqual(Buffer.from(c), Buffer.from(u.rec))) return send(401, { error: 'recovery' });
+          if (!u || !crypto.timingSafeEqual(Buffer.from(c), Buffer.from(u.rec || ''.padEnd(64, '0')))) return send(401, { error: 'recovery' });
           u.rec = ''.padEnd(64, '0'); await setPass(u, b.password); recovery = newRecovery(u);
           for (const [k, s] of Object.entries(db.sessions)) if (s.u === id) delete db.sessions[k];
         }
