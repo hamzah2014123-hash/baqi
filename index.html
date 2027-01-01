@@ -93,11 +93,24 @@ input.ltr{direction:ltr;text-align:left}
 .note{color:var(--soft);font-size:15px;margin:12px 0 0}
 .png{display:block;width:180px;max-width:100%;margin-top:14px;background:#fff;padding:8px}
 @media (max-width:460px){.bench{padding:24px 12px;gap:14px}.label{padding:14px 11px 9px}.label b{font-size:15px}.label small{font-size:11px}.screen{font-size:12px}}
+header{align-items:center}
+.who{display:flex;align-items:center;gap:12px;min-width:0}.who span{color:var(--soft);font-size:15px;direction:ltr;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who .btn{padding:8px 16px;min-height:44px;white-space:nowrap}
+.keep{margin:14px 0 0;padding:11px 15px;background:var(--surface);border-inline-start:4px solid var(--mark)}
+.keep button,.link{border:0;background:none;padding:4px 0;font-weight:700;text-decoration:underline;text-underline-offset:4px}
+dialog{border:0;border-radius:16px;padding:22px;width:min(430px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow:auto;background:var(--surface);color:var(--ink)}
+dialog::backdrop{background:#170d1cb0}
+dialog h2{font-size:23px;margin:0 0 4px}dialog .btn{width:100%}
+.dlinks{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 16px;margin-top:12px}
+.show{display:flex;align-items:center;gap:9px;margin-top:10px;font-size:15px}.show input{width:20px;min-height:20px;height:20px;accent-color:var(--act)}
+.rec{direction:ltr;text-align:center;font-size:25px;font-weight:800;letter-spacing:.06em;background:var(--sunk);border:2px dashed var(--mark);border-radius:10px;padding:14px 6px;margin:14px 0;user-select:all}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header><span class="brand">باقي</span><span class="proto">نسخة تجريبية</span></header>
+  <header><span class="brand">باقي</span><div class="who"><span id="whoami"></span><button class="btn quiet" id="auth" hidden>دخول</button></div></header>
+  <p class="keep" id="keep" hidden>أكوادك محفوظة على هالمتصفح بس. <button id="keepbtn">اعمل حساب</button> حتى تلاقيها من أي جهاز.</p>
   <h1>اطبع الكود مرة وحدة، وغيّر وين بيوصّل متى ما بدك</h1>
 
   <section class="bench" aria-label="تجربة الكود">
@@ -139,6 +152,25 @@ input.ltr{direction:ltr;text-align:left}
     </section>
   </div>
 </div>
+
+<dialog id="dlg" aria-labelledby="dt">
+  <div id="fbox">
+    <h2 id="dt"></h2><p class="hint" id="dh"></p>
+    <label class="f" for="em">الإيميل</label><input id="em" type="email" class="ltr" autocomplete="username" autocapitalize="off" spellcheck="false">
+    <div id="recf"><label class="f" for="rc">رمز الاسترداد</label><input id="rc" class="ltr" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX"></div>
+    <label class="f" for="pw" id="pl"></label><input id="pw" type="password" class="ltr">
+    <label class="show"><input type="checkbox" id="sp">بيّن كلمة السر</label>
+    <p class="err" id="derr" role="alert"></p>
+    <button class="btn" id="go"></button>
+    <div class="dlinks" id="dlinks"></div>
+  </div>
+  <div id="rbox" hidden>
+    <h2>احفظ رمز الاسترداد</h2>
+    <p class="hint">إذا نسيت كلمة السر، هالرمز هو الطريقة الوحيدة لترجّع حسابك. ما رح يطلعلك مرة تانية، فصوّره أو اكتبه.</p>
+    <div class="rec" id="rec"></div>
+    <button class="btn" id="saved">حفظته</button>
+  </div>
+</dialog>
 
 <script>
 /* ---------- QR encoder: byte mode, level M, versions 1-10 ---------- */
@@ -199,9 +231,11 @@ const parse=(type,v)=>{
   if(type==='ig'){const h=v.replace(/^@/,'').replace(/^.*instagram\.com\//i,'').replace(/[/?].*$/,'');return/^[A-Za-z0-9._]{1,30}$/.test(h)?{u:'https://instagram.com/'+h,s:'@'+h}:{e:'اسم الحساب بيكون حروف إنكليزية وأرقام ونقط بس.'}}
   return{u:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(v),s:v};
 };
-const MSG={limit:'الباقة المجانية فيها كودين بيتعدّلوا. احذف واحد، أو خلّيه ثابت.',many:'عملت أكواد كتير بوقت قصير. جرّب بعد ساعة.',dest:'الوجهة مش مزبوطة. راجعها وجرّب مرة تانية.',missing:'هالكود ما عاد موجود. حدّث الصفحة.',net:'ما قدرنا نوصل للموقع. تأكد من الإنترنت وجرّب مرة تانية.'};
+const MSG={limit:'الباقة المجانية فيها كودين بيتعدّلوا. احذف واحد، أو خلّيه ثابت.',many:'عملت أكواد كتير بوقت قصير. جرّب بعد ساعة.',dest:'الوجهة مش مزبوطة. راجعها وجرّب مرة تانية.',missing:'هالكود ما عاد موجود. حدّث الصفحة.',save:'ما انحفظ التغيير. جرّب مرة تانية بعد شوي.',email:'الإيميل مش مزبوط. لازم يكون متل name@example.com.',pass:'كلمة السر لازم تكون 8 أحرف أو أكتر.',taken:'هالإيميل إله حساب. اكبس "عندي حساب" وادخل.',login:'الإيميل أو كلمة السر غلط.',recovery:'الإيميل أو رمز الاسترداد غلط.',slow:'حاولت كتير. استنى ربع ساعة وجرّب.',net:'ما قدرنا نوصل للموقع. تأكد من الإنترنت وجرّب مرة تانية.'};
 async function api(method,id,data){
-  let r;try{r=await fetch('/api/codes'+(id?'/'+id:''),{method,headers:method==='GET'?{}:{'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined})}catch{throw new Error(MSG.net)}
+  return call('/api/codes'+(id?'/'+id:''),method,data)}
+async function call(url,method,data){
+  let r;try{r=await fetch(url,{method,headers:method==='GET'?{}:{'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined})}catch{throw new Error(MSG.net)}
   const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(MSG[j.error]||MSG.net);return j}
 let codes=[],cur=0,draft='web',busy=false;
 const c=()=>codes[cur];
@@ -256,7 +290,33 @@ $('add').onclick=async()=>{$('limit').textContent='';try{codes.push(await api('P
 $('dl2').onclick=()=>{const i=new Image();i.className='png';i.alt='صورة الكود '+c().name;i.src=$('qr').toDataURL('image/png');$('pngbox').replaceChildren(i,el('p','note','اكبس مطوّلاً على الصورة لتحفظها.'))};
 async function refresh(){if(document.hidden||busy||!codes.length)return;try{const n=await api('GET');for(const k of codes){const f=n.find(x=>x.id===k.id);if(f)k.scans=f.scans}list()}catch{}}
 setInterval(refresh,5000);document.addEventListener('visibilitychange',refresh);
-(async()=>{try{codes=await api('GET');if(!codes.length)codes=[await api('POST','',{name:'باب المحل',dyn:true,type:'web',val:'www.example.com'})];all()}catch(e){$('err').textContent=e.message;idle()}})();
+async function open(){codes=await api('GET');cur=0;if(!codes.length)codes=[await api('POST','',{name:'باب المحل',dyn:true,type:'web',val:'www.example.com'})];$('limit').textContent='';all()}
+
+/* ---------- account ---------- */
+let me={email:null,permanent:true},mode='login';
+const MODES={
+  login:{t:'دخول',h:'ادخل لتلاقي أكوادك.',p:'كلمة السر',b:'دخول',u:'/api/login',l:[['signup','ما عندي حساب'],['reset','نسيت كلمة السر']]},
+  signup:{t:'حساب جديد',h:'الأكواد اللي عملتها هلأ بتنتقل على حسابك.',p:'كلمة سر من 8 أحرف أو أكتر',b:'اعمل حساب',u:'/api/signup',l:[['login','عندي حساب']]},
+  reset:{t:'كلمة سر جديدة',h:'اكتب رمز الاسترداد اللي حفظته لما عملت الحساب.',p:'كلمة السر الجديدة',b:'غيّر كلمة السر',u:'/api/reset',l:[['login','رجوع للدخول']]}
+};
+function form(m){mode=m;const M=MODES[m];$('fbox').hidden=false;$('rbox').hidden=true;$('dt').textContent=M.t;
+  $('dh').textContent=M.h+(m==='signup'&&!me.permanent?' هاي نسخة تجربة، والحساب ممكن ينمسح إذا الموقع عاد التشغيل.':'');
+  $('pl').textContent=M.p;$('go').textContent=M.b;$('recf').hidden=m!=='reset';$('derr').textContent='';$('pw').value='';$('pw').autocomplete=m==='login'?'current-password':'new-password';
+  $('dlinks').replaceChildren(...M.l.map(([k,t])=>{const b=el('button','link',t);b.type='button';b.onclick=()=>form(k);return b}));
+  if(!$('dlg').open)$('dlg').showModal();$('em').focus()}
+function who(){$('whoami').textContent=me.email||'';$('auth').textContent=me.email?'خروج':'دخول';$('auth').hidden=false;$('keep').hidden=!!me.email}
+$('auth').onclick=async()=>{if(!me.email)return form('login');try{await call('/api/logout','POST',{});me.email=null;who();await open()}catch(e){$('limit').textContent=e.message}};
+$('keepbtn').onclick=()=>form('signup');
+$('sp').onchange=e=>$('pw').type=e.target.checked?'text':'password';
+async function submit(){if($('go').disabled)return;$('go').disabled=true;$('derr').textContent='';
+  try{const r=await call(MODES[mode].u,'POST',{email:$('em').value,password:$('pw').value,recovery:$('rc').value});me.email=r.email;who();$('pw').value='';$('rc').value='';
+    if(r.recovery){$('rec').textContent=r.recovery;$('fbox').hidden=true;$('rbox').hidden=false;$('saved').focus()}else $('dlg').close();await open()}
+  catch(e){$('derr').textContent=e.message}finally{$('go').disabled=false}}
+$('go').onclick=submit;$('fbox').onkeydown=e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'&&e.target.type!=='checkbox'){e.preventDefault();submit()}};
+$('dlg').addEventListener('cancel',e=>{if(!$('rbox').hidden)e.preventDefault()});
+$('dlg').addEventListener('click',e=>{if(e.target===$('dlg')&&$('rbox').hidden)$('dlg').close()});
+$('saved').onclick=()=>{$('rec').textContent='';$('dlg').close()};
+(async()=>{try{me=await call('/api/me','GET');who();await open()}catch(e){$('err').textContent=e.message;idle()}})();
 </script>
 </body>
 </html>
