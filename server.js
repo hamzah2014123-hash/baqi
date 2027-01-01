@@ -8,6 +8,7 @@ const R_URL = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/^["']|[
 const REMOTE = !!(R_URL && R_TOKEN), KEY = 'baqi:db';
 const FREE_DYNAMIC = 2, MAX_CODES = 30, SESSION_MS = 30 * 864e5;
 const PAGE = fs.readFileSync(path.join(__dirname, 'index.html'));
+const FONTS = Object.fromEntries(['cairo-arabic', 'cairo-latin'].map(n => ['/fonts/' + n + '.woff2', fs.readFileSync(path.join(__dirname, 'fonts', n + '.woff2'))]));
 
 /* ---------- storage: Upstash when its two settings exist, otherwise a local file ---------- */
 let db = { codes: {}, users: {}, sessions: {} }, dirty = false, timer = null, writing = Promise.resolve();
@@ -89,6 +90,7 @@ const server = http.createServer(async (req, res) => {
     const p = new URL(req.url, 'http://x').pathname, host = req.headers.host;
     if (p === '/health') return send(200, { ok: true, permanent: REMOTE });
     if (p === '/' && req.method === 'GET') { res.writeHead(200, { ...HEAD, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }); return res.end(PAGE); }
+    if (Object.hasOwn(FONTS, p) && req.method === 'GET') { res.writeHead(200, { ...HEAD, 'Content-Type': 'font/woff2', 'Cache-Control': 'public, max-age=2592000' }); return res.end(FONTS[p]); }
 
     if (p.startsWith('/api/')) {
       const ck = n => (new RegExp('(?:^|;\\s*)' + n + '=([a-f0-9]+)(?:;|$)').exec(req.headers.cookie || '') || [])[1];
