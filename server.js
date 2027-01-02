@@ -100,7 +100,7 @@ async function sendCode(email, code, why) {
 
 /* ---------- Google: the signed token is checked here against Google's public keys ---------- */
 let gKeys = {}, gAt = 0;
-async function googleUser(token) {
+async function googleUser(token, nonce) {
   const parts = String(token || '').split('.'); if (parts.length !== 3) return null;
   const read = x => JSON.parse(Buffer.from(x, 'base64url').toString('utf8')); let head, c;
   try { head = read(parts[0]); c = read(parts[1]); } catch { return null; }
@@ -112,7 +112,7 @@ async function googleUser(token) {
   }
   if (!Object.hasOwn(gKeys, head.kid) || !crypto.verify('RSA-SHA256', Buffer.from(parts[0] + '.' + parts[1]), gKeys[head.kid], Buffer.from(parts[2], 'base64url'))) return null;
   const now = Date.now() / 1000, email = mail(c.email);
-  if (!['https://accounts.google.com', 'accounts.google.com'].includes(c.iss) || c.aud !== GOOGLE || !(c.exp > now - 30) || !(c.iat < now + 300) || !c.sub || !email || c.email_verified !== true) return null;
+  if (!['https://accounts.google.com', 'accounts.google.com'].includes(c.iss) || c.aud !== GOOGLE || !(c.exp > now - 30) || !(c.iat < now + 300) || !c.sub || !email || c.email_verified !== true || c.nonce !== nonce) return null;
   return { sub: String(c.sub), email, owns: email.endsWith('@gmail.com') || !!c.hd };
 }
 
@@ -137,7 +137,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const p = new URL(req.url, 'http://x').pathname, host = req.headers.host;
     if (p === '/health') return send(200, { ok: true, permanent: REMOTE });
-    if (p === '/' && req.method === 'GET') { res.writeHead(200, { ...HEAD, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'Referrer-Policy': 'strict-origin-when-cross-origin' }); return res.end(PAGE); }
+    if ((p === '/' || p === '/google') && req.method === 'GET') { res.writeHead(200, { ...HEAD, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }); return res.end(PAGE); }
     if (Object.hasOwn(FONTS, p) && req.method === 'GET') { res.writeHead(200, { ...HEAD, 'Content-Type': 'font/woff2', 'Cache-Control': 'public, max-age=2592000' }); return res.end(FONTS[p]); }
 
     if (p.startsWith('/api/')) {
@@ -146,14 +146,20 @@ const server = http.createServer(async (req, res) => {
       const sid = ck('sid'), ses = sid && db.sessions[sha(sid)], uid = ses && ses.exp > Date.now() && db.users[ses.u] ? ses.u : null, anon = ck('owner');
       if (req.method !== 'GET' && !/^application\/json/.test(req.headers['content-type'] || '')) return send(415, { error: 'type' });
 
-      if (p === '/api/me' && req.method === 'GET') return send(200, { email: uid ? db.users[uid].email : null, permanent: REMOTE, google: GOOGLE || null, mail: MAIL });
+      if (p === '/api/me' && req.method === 'GET') return send(200, { email: uid ? db.users[uid].email : null, permanent: REMOTE, google: !!GOOGLE, mail: MAIL });
       if (p === '/api/logout' && req.method === 'POST') { if (sid) delete db.sessions[sha(sid)]; setCookie('sid', '0', 0); return await save() && send(200, { ok: true }); }
       const enter = async (id, extra) => { adopt(anon, id); const t = startSession(id); if (!await save()) return; setCookie('sid', t, SESSION_MS / 1000); return send(200, { email: db.users[id].email, ...extra }); };
 
+      // A full-page trip to Google and back to /google. The cookie ties the answer to the browser that asked.
+      if (GOOGLE && p === '/api/google/start' && req.method === 'GET') {
+        const n = crypto.randomBytes(24).toString('hex'); setCookie('gn', n, 900);
+        const q = new URLSearchParams({ client_id: GOOGLE, redirect_uri: (secure ? 'https://' : 'http://') + host + '/google', response_type: 'id_token', scope: 'openid email', nonce: sha(n), prompt: 'select_account', hl: 'ar' });
+        res.writeHead(302, { ...HEAD, Location: 'https://accounts.google.com/o/oauth2/v2/auth?' + q, 'Cache-Control': 'no-store', 'Set-Cookie': cookies }); return res.end();
+      }
       if (p === '/api/google' && req.method === 'POST') {
         if (!GOOGLE) return send(404, { error: 'method' });
         if (over('auth:' + ip, 30, 9e5)) return send(429, { error: 'slow' });
-        const b = await body(req); let g; try { g = await googleUser(b.credential); } catch (e) { console.error(e.message); }
+        const b = await body(req), gn = ck('gn'); let g; setCookie('gn', '0', 0); try { g = gn && await googleUser(b.credential, sha(gn)); } catch (e) { console.error(e.message); }
         if (!g) return send(401, { error: 'google' });
         let id = Object.keys(db.users).find(i => db.users[i].g === g.sub), dropped = false;
         if (!id) {

@@ -82,7 +82,7 @@ dialog::backdrop{background:#2b2b2bcc}
 #close{position:absolute;top:10px;inset-inline-end:24px}
 .card{background:#fff;color:var(--ink);border-radius:16px;padding:28px}.card h2{font-size:26px;font-weight:800;line-height:1.4}.card label.f{margin-top:12px}.card .btn{width:100%}
 .hint{color:var(--s);font-size:15px}
-.gbox{margin-top:14px;min-height:44px;display:grid;justify-content:center}.or{display:flex;align-items:center;gap:12px;color:var(--s);font-size:15px;margin-top:10px}.or::before,.or::after{content:"";flex:1;border-top:1px solid var(--l)}
+.gbtn{display:flex;align-items:center;justify-content:center;gap:12px;min-height:50px;margin-top:14px;border:1px solid #747775;border-radius:10px;background:#fff;color:#1f1f1f;font-weight:600;text-decoration:none}.gbtn svg{width:22px;height:22px}.or{display:flex;align-items:center;gap:12px;color:var(--s);font-size:15px;margin-top:10px}.or::before,.or::after{content:"";flex:1;border-top:1px solid var(--l)}
 .code{font-size:26px!important;font-weight:700;letter-spacing:.3em;text-align:center!important}
 .dlinks{display:flex;justify-content:space-between;flex-wrap:wrap;gap:0 16px;margin-top:8px}
 .show{display:flex;align-items:center;gap:9px;min-height:44px;font-size:15px}.show input{width:20px;min-height:20px;height:20px;accent-color:var(--gd)}
@@ -145,7 +145,7 @@ main{padding:12px;gap:12px}.ban{padding:10px 16px}.ban h1{font-size:23px}.ban h1
   <div class="tg"><span class="lg"><svg aria-hidden="true"><use href="#mk"/></svg>باقي</span><p class="big">اطبع الكود <em>مرة وحدة</em><br>وغيّره متى ما بدك</p><p>الكود المطبوع بيضل نفسه، والوجهة بتتغيّر.</p></div>
   <div class="card" id="fbox">
     <h2 id="dt"></h2><p class="hint" id="dh"></p>
-    <div id="gwrap" hidden><div class="gbox" id="gbox"></div><div class="or">أو</div></div>
+    <div id="gwrap" hidden><a class="gbtn" id="gbtn" href="/api/google/start"><svg viewBox="4 4 40 40" aria-hidden="true"><path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8c-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4C12.955 4 4 12.955 4 24s8.955 20 20 20s20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"/><path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4C16.318 4 9.656 8.337 6.306 14.691z"/><path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.211 35.091 26.715 36 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z"/><path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571l6.193 5.236C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z"/></svg>المتابعة مع Google</a><div class="or">أو</div></div>
     <div id="emf"><label class="f" for="em">الإيميل</label><input id="em" type="email" class="ltr" autocomplete="username" autocapitalize="off" spellcheck="false">
     </div><div id="codef"><label class="f" for="cd">الرمز من 6 أرقام</label><input id="cd" class="ltr code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div>
     <div id="recf"><label class="f" for="rc">رمز الاسترداد</label><input id="rc" class="ltr" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX"></div>
@@ -315,13 +315,14 @@ function form(m){mode=m;const M=conf(m),step=m==='verify'||m==='newpass';$('fbox
   $('derr').textContent='';$('pw').value='';$('cd').value='';$('pw').autocomplete=m==='login'?'current-password':'new-password';
   $('dlinks').replaceChildren(...M.l.map(([k,t])=>{const b=el('button','link',t);b.type='button';b.onclick=()=>form(k);return b}));
   clearInterval(tick);if(step){const b=el('button','link');b.type='button';const show=()=>{const n=Math.ceil((wait-Date.now())/1000);b.disabled=n>0;b.textContent=n>0?'رمز جديد بعد '+n+' ثانية':'ابعت رمز جديد';if(n<=0)clearInterval(tick)};b.onclick=resend;$('dlinks').append(b);show();tick=setInterval(show,500)}
-  if(!$('dlg').open)$('dlg').showModal();googleBtn(m==='login'||m==='signup');(step?$('cd'):$('em')).focus()}
+  if(!$('dlg').open)$('dlg').showModal();$('gwrap').hidden=!(me.google&&(m==='login'||m==='signup'));(step?$('cd'):$('em')).focus()}
 async function resend(){$('derr').textContent='';try{ticket=(await call(again.u,'POST',again.d)).ticket;wait=Date.now()+6e4;form(mode)}catch(e){$('derr').textContent=e.message}}
-let gready=null;
-function googleBtn(on){$('gwrap').hidden=!(on&&me.google);if($('gwrap').hidden)return;
-  gready=gready||new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.onload=()=>{window.google.accounts.id.initialize({client_id:me.google,callback:gdone});ok()};s.onerror=no;document.head.append(s)});
-  gready.then(()=>{$('gbox').replaceChildren();window.google.accounts.id.renderButton($('gbox'),{theme:'outline',size:'large',text:'continue_with',locale:'ar',width:Math.max(200,Math.min(400,$('gwrap').clientWidth))})}).catch(()=>{gready=null;$('gwrap').hidden=true})}
-async function gdone(r){$('derr').textContent='';try{const x=await call('/api/google','POST',{credential:r.credential});await entered(x);if(x.dropped){$('note').textContent='ربطنا حسابك مع Google، وأكوادك موجودة. كلمة السر القديمة ما عادت تشتغل.';$('note').hidden=false}}catch(e){$('derr').textContent=e.message}}
+function dropped(x){if(x.dropped){$('note').textContent='ربطنا حسابك مع Google، وأكوادك موجودة. كلمة السر القديمة ما عادت تشتغل.';$('note').hidden=false}}
+// Back from Google: the signed answer is in the part of the address after #.
+async function fromGoogle(){
+  const q=new URLSearchParams(location.hash.slice(1)),t=q.get('id_token');history.replaceState(null,'','/');
+  if(!t)return q.get('error')==='access_denied'?'ما كمّلت الدخول مع Google.':MSG.google;
+  try{const x=await call('/api/google','POST',{credential:t});me.email=x.email;who();dropped(x);return''}catch(e){return e.message}}
 async function entered(r){me.email=r.email;again=null;ticket='';clearInterval(tick);who();for(const i of ['pw','rc','cd'])$(i).value='';
   if(r.recovery){$('rec').textContent=r.recovery;$('fbox').hidden=true;$('rbox').hidden=false;$('close').hidden=true;$('saved').focus()}else $('dlg').close();await open()}
 function who(){$('whoami').textContent=me.email||'';$('auth').textContent=me.email?'خروج':'دخول';$('auth').hidden=false;$('keep').hidden=!!me.email}
@@ -336,7 +337,7 @@ $('go').onclick=submit;$('fbox').onkeydown=e=>{if(e.key==='Enter'&&e.target.tagN
 $('dlg').addEventListener('cancel',e=>{if(!$('rbox').hidden)e.preventDefault()});
 $('close').onclick=()=>$('dlg').close();
 $('saved').onclick=()=>{$('rec').textContent='';$('dlg').close()};
-(async()=>{try{me=await call('/api/me','GET');who();await open()}catch(e){$('err').textContent=e.message}})();
+(async()=>{try{me=await call('/api/me','GET');who();const g=location.pathname==='/google'?await fromGoogle():'';await open();if(g){form('login');$('derr').textContent=g}}catch(e){$('err').textContent=e.message}})();
 </script>
 </body>
 </html>
